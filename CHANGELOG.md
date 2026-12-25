@@ -1,0 +1,22 @@
+# Changelog
+
+## 0.1.2 - 2026-12-25
+
+### Changed
+- The library browser now opens on a music library instead of the first one alphabetically.
+
+### Added
+- The library browser remembers the last library you picked.
+
+## 0.1.1 - 2026-12-25
+
+First release.
+
+### Added
+- Mini player docked above the Discord user panel.
+- Play/pause, previous, next and volume controls.
+- Track name, artist and album art.
+- Library browser with Playlists, Artists, Albums and Songs tabs, and search.
+- Play and shuffle for playlists, albums and artists.
+- Sign in with Plex through your browser.
+- Settings for player address, port and Plex token.

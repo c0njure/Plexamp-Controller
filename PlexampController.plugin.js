@@ -1,7 +1,7 @@
 /**
  * @name PlexampController
  * @description Mini player above your user panel that controls a Plexamp player on your network.
- * @version 0.1.1
+ * @version 0.1.2
  * @author Conjure
  */
 
@@ -391,13 +391,22 @@ module.exports = class PlexampController {
                 if (this.library === panel && !search.hidden) showRoot();
             }, 300);
         };
-        picker.onchange = showRoot;
+        picker.onchange = () => {
+            this.settings.library = picker.value;
+            this.save();
+            showRoot();
+        };
 
         try {
             const sections = await this.server("/library/sections");
             for (const node of sections.querySelectorAll('Directory[type="artist"]')) {
                 el("option", "", picker, node.getAttribute("title")).value = node.getAttribute("key");
             }
+            // Your last choice, otherwise one that looks like music
+            const options = [...picker.options];
+            const preferred = options.find((o) => o.value === this.settings.library)
+                || options.find((o) => /music/i.test(o.textContent));
+            if (preferred) picker.value = preferred.value;
             if (this.library === panel) showRoot();
         } catch (err) {
             el("div", "pa-status", list, `Can't reach your Plex server: ${err.message}`);

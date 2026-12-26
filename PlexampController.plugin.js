@@ -1,7 +1,7 @@
 /**
  * @name PlexampController
  * @description Mini player above your user panel that controls a Plexamp player on your network.
- * @version 0.1.7
+ * @version 0.1.8
  * @author Conjure
  */
 
@@ -22,8 +22,6 @@ module.exports = class PlexampController {
 
     start() {
         this.settings = { ...this.defaults, ...(BdApi.Data.load(this.name, "settings") || {}) };
-        // 32501 was the old helper's port
-        if (this.settings.port === "32501") this.settings.port = "32500";
         if (!this.settings.clientId) {
             this.settings.clientId = `betterdiscord-plexamp-${Math.random().toString(36).slice(2)}`;
             this.save();
@@ -112,14 +110,12 @@ module.exports = class PlexampController {
                 this.closeLibrary();
             }
         }
-        // stop() may have run while we were waiting
         if (this.running) {
             clearTimeout(this.timer);
             this.timer = setTimeout(() => this.poll(), 2000);
         }
     }
 
-    // Track names come from the Plex server, which needs your token
     async updateTrack(line) {
         const key = line.getAttribute("key");
         if (!key) {
@@ -232,7 +228,6 @@ module.exports = class PlexampController {
         this.signInButton.textContent = "Sign in with Plex";
     }
 
-    // The player tells us which Plex server it uses
     rememberServer(line) {
         const server = {};
         for (const name of ["protocol", "address", "port", "machineIdentifier"]) {
@@ -250,7 +245,6 @@ module.exports = class PlexampController {
         return this.request(`${protocol}://${address}:${port}${path}${query ? `?${query}` : ""}`, method);
     }
 
-    // Make a play queue on the server, then hand it to Plexamp
     async play(item, { start, shuffle = false } = {}) {
         try {
             const { protocol, address, port, machineIdentifier } = this.settings.server;
@@ -288,14 +282,12 @@ module.exports = class PlexampController {
         this.library = null;
     }
 
-    // Highlight the playing song in whatever list is open
     markCurrent() {
         for (const row of this.library?.querySelectorAll(".pa-row") || []) {
             row.classList.toggle("pa-current", row.dataset.key === this.trackKey);
         }
     }
 
-    // Clicking the song or art opens its album; clicking again closes it
     showCurrentAlbum() {
         const current = this.trackKey && this.current;
         if (!current || !current.album.ratingKey) return;
@@ -365,8 +357,7 @@ module.exports = class PlexampController {
                     || node.getAttribute("parentTitle"),
             }));
 
-        // Shows one page of results, with a "Load more" button if there are more.
-        // Several sets of params are searched together and duplicates dropped.
+        // Several sets of params are searched together and duplicates dropped
         const load = async (path, params, parent, back, offset = 0, seen = new Set()) => {
             const current = view;
             const status = el("div", "pa-status", list, "Loading…");
@@ -426,7 +417,6 @@ module.exports = class PlexampController {
             else el("div", "pa-status", list, "No music library found");
         };
 
-        // Inside a playlist, album or artist
         const open = (item, back) => {
             reset();
             // No longer just the current album once you browse elsewhere
@@ -496,7 +486,6 @@ module.exports = class PlexampController {
         }
     }
 
-    // Fill the slider up to its current value
     paintVolume() {
         this.volume.style.setProperty("--pa-fill", `${this.volume.value}%`);
     }

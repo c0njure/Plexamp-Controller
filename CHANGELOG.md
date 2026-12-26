@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6 - 2026-12-26
+
+### Fixed
+- The playing song's highlight now follows along when the track changes.
+- Going back from an album opened through the player now shows that artist's releases.
+
 ## 0.1.5 - 2026-12-25
 
 ### Added

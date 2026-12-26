@@ -1,7 +1,7 @@
 /**
  * @name PlexampController
  * @description Mini player above your user panel that controls a Plexamp player on your network.
- * @version 0.1.5
+ * @version 0.1.6
  * @author Conjure
  */
 
@@ -131,10 +131,16 @@ module.exports = class PlexampController {
             this.title.textContent = track.getAttribute("title");
             this.artist.textContent = track.getAttribute("originalTitle") || track.getAttribute("grandparentTitle");
             this.trackKey = key;
+            this.markCurrent();
             this.current = {
                 key,
                 section: track.getAttribute("librarySectionID")
                     || track.parentElement.getAttribute("librarySectionID"),
+                artist: {
+                    type: "artist",
+                    ratingKey: track.getAttribute("grandparentRatingKey"),
+                    title: track.getAttribute("grandparentTitle"),
+                },
                 album: {
                     type: "album",
                     ratingKey: track.getAttribute("parentRatingKey"),
@@ -272,6 +278,13 @@ module.exports = class PlexampController {
         this.library = null;
     }
 
+    // Highlight the playing song in whatever list is open
+    markCurrent() {
+        for (const row of this.library?.querySelectorAll(".pa-row") || []) {
+            row.classList.toggle("pa-current", row.dataset.key === this.trackKey);
+        }
+    }
+
     // Clicking the song or art opens its album; clicking again closes it
     showCurrentAlbum() {
         const current = this.trackKey && this.current;
@@ -320,6 +333,7 @@ module.exports = class PlexampController {
                 const row = el("div", "pa-row", list);
                 const name = el("button", "pa-name", row, item.title);
                 if (item.subtitle) el("span", "", name, item.subtitle);
+                row.dataset.key = item.key;
                 if (item.key === this.trackKey) row.classList.add("pa-current");
                 const start = () => parent ? this.play(parent, { start: item.key }) : this.play(item);
                 if (item.type === "track") name.onclick = start;
@@ -378,12 +392,16 @@ module.exports = class PlexampController {
             list.textContent = "";
         };
 
+        const markTab = () => {
+            for (const b of tabs.children) b.classList.toggle("pa-active", b.textContent === tab);
+        };
+
         const showRoot = () => {
             reset();
             picker.hidden = tab === "Playlists" || picker.options.length < 2;
             search.hidden = false;
             search.placeholder = `Search ${tab.toLowerCase()}`;
-            for (const b of tabs.children) b.classList.toggle("pa-active", b.textContent === tab);
+            markTab();
             const title = search.value.trim();
             const params = title ? { title } : {};
             if (tab === "Playlists") load("/playlists", { playlistType: "audio", ...params }, null, showRoot);
@@ -453,12 +471,16 @@ module.exports = class PlexampController {
             if (preferred) picker.value = preferred.value;
             if (this.library !== panel) return;
             if (!current) return showRoot();
-            tab = "Albums";
+            // Back goes from the album to its artist, then to the artist list
+            tab = "Artists";
+            markTab();
             if (options.some((o) => o.value === current.section)) picker.value = current.section;
-            open(current.album, () => {
+            const toArtist = () => {
                 delete panel.dataset.album;
-                showRoot();
-            });
+                if (current.artist.ratingKey) open(current.artist, showRoot);
+                else showRoot();
+            };
+            open(current.album, toArtist);
         } catch (err) {
             el("div", "pa-status", list, `Can't reach your Plex server: ${err.message}`);
         }

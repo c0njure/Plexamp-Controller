@@ -1,7 +1,7 @@
 /**
  * @name PlexampController
  * @description Mini player above your user panel that controls a Plexamp player on your network.
- * @version 0.1.6
+ * @version 0.1.7
  * @author Conjure
  */
 
@@ -17,7 +17,7 @@ const ICONS = {
 module.exports = class PlexampController {
     constructor() {
         this.name = "PlexampController";
-        this.defaults = { host: "127.0.0.1", port: "32500", token: "" };
+        this.defaults = { host: "127.0.0.1", port: "32500", token: "", hideWhenClosed: true };
     }
 
     start() {
@@ -32,7 +32,10 @@ module.exports = class PlexampController {
         this.playing = false;
         this.trackKey = null;
         this.running = true;
+        this.misses = 0;
         this.buildWidget();
+        // Stay out of sight until Plexamp answers
+        if (this.settings.hideWhenClosed) this.widget.style.display = "none";
         this.attach();
         this.poll();
     }
@@ -94,6 +97,8 @@ module.exports = class PlexampController {
                 this.volume.value = volume;
                 this.paintVolume();
             }
+            this.misses = 0;
+            this.widget.style.display = "";
             this.rememberServer(line);
             await this.updateTrack(line);
         } catch (err) {
@@ -101,6 +106,11 @@ module.exports = class PlexampController {
             this.art.hidden = true;
             this.title.textContent = "Plexamp not reachable";
             this.artist.textContent = err.message;
+            // Wait for a second miss so one slow reply doesn't make it flicker
+            if (++this.misses >= 2 && this.settings.hideWhenClosed) {
+                this.widget.style.display = "none";
+                this.closeLibrary();
+            }
         }
         // stop() may have run while we were waiting
         if (this.running) {
@@ -612,12 +622,15 @@ module.exports = class PlexampController {
         const field = (id, name, note) => ({ type: "text", id, name, note, value: this.settings[id] });
         return BdApi.UI.buildSettingsPanel({
             settings: [
+                { type: "switch", id: "hideWhenClosed", name: "Hide when Plexamp is closed",
+                    note: "Turn off to see connection errors", value: this.settings.hideWhenClosed },
                 field("host", "Player address", "Leave as 127.0.0.1 if Plexamp is on this computer"),
                 field("port", "Player port", "Usually 32500"),
                 field("token", "Plex token", "Filled in by Sign in with Plex. Clear it to sign out. Keep it private."),
             ],
             onChange: (_category, id, value) => {
-                this.settings[id] = value.trim();
+                this.settings[id] = typeof value === "string" ? value.trim() : value;
+                if (id === "hideWhenClosed" && !value) this.widget.style.display = "";
                 this.trackKey = null;
                 if (id === "token") this.signInButton.style.display = this.settings.token ? "none" : "";
                 this.save();

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7 - 2026-12-26
+
+### Added
+- The player hides while Plexamp is closed and comes back when it reopens. You can turn this off in the settings.
+
 ## 0.1.6 - 2026-12-26
 
 ### Fixed

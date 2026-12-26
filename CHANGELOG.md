@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 - 2026-12-25
+
+### Changed
+- The volume slider, sign-in button and selected library tab now use your Discord accent color.
+- The volume slider has a subtle gray background.
+
 ## 0.1.2 - 2026-12-25
 
 ### Changed

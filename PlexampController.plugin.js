@@ -1,7 +1,7 @@
 /**
  * @name PlexampController
  * @description Mini player above your user panel that controls a Plexamp player on your network.
- * @version 0.1.2
+ * @version 0.1.3
  * @author Conjure
  */
 
@@ -90,7 +90,10 @@ module.exports = class PlexampController {
             }
             const volume = line.getAttribute("volume");
             this.volume.style.display = volume === null ? "none" : "";
-            if (volume !== null && document.activeElement !== this.volume) this.volume.value = volume;
+            if (volume !== null && document.activeElement !== this.volume) {
+                this.volume.value = volume;
+                this.paintVolume();
+            }
             this.rememberServer(line);
             await this.updateTrack(line);
         } catch (err) {
@@ -413,6 +416,11 @@ module.exports = class PlexampController {
         }
     }
 
+    // Fill the slider up to its current value
+    paintVolume() {
+        this.volume.style.setProperty("--pa-fill", `${this.volume.value}%`);
+    }
+
     buildWidget() {
         BdApi.DOM.addStyle(this.name, `
             #plexamp-widget { box-sizing: border-box; width: 100%; padding: 8px 10px;
@@ -433,9 +441,15 @@ module.exports = class PlexampController {
                 border-radius: 4px; cursor: pointer; }
             #plexamp-widget button:hover { background: rgba(128,128,128,.2); }
             #plexamp-widget .pa-signin { grid-column: 1 / -1; font-size: 12px; margin-top: 4px;
-                background: #e5a00d; color: #1e1f22; }
-            #plexamp-widget .pa-signin:hover { background: #cc8f0b; }
-            #plexamp-widget input { grid-column: 1 / -1; width: 100%; margin: 4px 0 0; accent-color: #e5a00d; }
+                background: var(--brand-500, #5865f2); color: #fff; }
+            #plexamp-widget .pa-signin:hover { filter: brightness(.9); }
+            #plexamp-widget input { grid-column: 1 / -1; width: 100%; height: 14px; margin: 4px 0 0; padding: 0;
+                -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; }
+            #plexamp-widget input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
+                background: linear-gradient(to right, var(--brand-500, #5865f2) var(--pa-fill, 0%),
+                    rgba(128,128,128,.3) var(--pa-fill, 0%)); }
+            #plexamp-widget input::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px;
+                margin-top: -4px; border: 0; border-radius: 50%; background: var(--brand-500, #5865f2); }
             #plexamp-library { position: fixed; z-index: 1001; width: 340px; height: 480px;
                 display: flex; flex-direction: column; gap: 6px; padding: 8px; box-sizing: border-box;
                 border-radius: 8px; background: #1e1f22; color: #f2f3f5; font-size: 13px;
@@ -447,7 +461,7 @@ module.exports = class PlexampController {
             #plexamp-library input, #plexamp-library select { background: #111214; color: inherit;
                 border: 0; border-radius: 4px; padding: 6px 8px; }
             #plexamp-library .pa-tabs, #plexamp-library .pa-head { display: flex; align-items: center; gap: 2px; }
-            #plexamp-library .pa-active { background: #e5a00d; color: #1e1f22; }
+            #plexamp-library .pa-active { background: var(--brand-500, #5865f2); color: #fff; }
             #plexamp-library .pa-close { margin-left: auto; }
             #plexamp-library .pa-head strong { flex: 1; min-width: 0; overflow: hidden;
                 white-space: nowrap; text-overflow: ellipsis; }
@@ -502,6 +516,8 @@ module.exports = class PlexampController {
         this.volume.type = "range";
         this.volume.min = 0;
         this.volume.max = 100;
+        this.volume.oninput = () => this.paintVolume();
+        this.paintVolume();
         this.volume.onchange = () => this.command("setParameters", { volume: this.volume.value });
     }
 

@@ -66,6 +66,7 @@ Open the plugin's settings in Discord. The defaults suit most people.
 
 | Setting | Default | Notes |
 |---|---|---|
+| Hide when Plexamp is closed | on | Turn off to keep the player visible and see connection errors. |
 | Player address | `127.0.0.1` | Leave as is if Plexamp is on this computer. Other devices are untested. |
 | Player port | `32500` | Plexamp's control port, not your Plex server's port. |
 | Plex token | empty | Filled in when you sign in. Clear it to sign out. |

@@ -1,7 +1,7 @@
 /**
  * @name PlexampController
  * @description Mini player above your user panel that controls a Plexamp player on your network.
- * @version 0.1.4
+ * @version 0.1.5
  * @author Conjure
  */
 
@@ -341,26 +341,32 @@ module.exports = class PlexampController {
                     || node.getAttribute("parentTitle"),
             }));
 
-        // Shows one page of results, with a "Load more" button if there are more
-        const load = async (path, params, parent, back, offset = 0) => {
+        // Shows one page of results, with a "Load more" button if there are more.
+        // Several sets of params are searched together and duplicates dropped.
+        const load = async (path, params, parent, back, offset = 0, seen = new Set()) => {
             const current = view;
             const status = el("div", "pa-status", list, "Loading…");
             try {
-                const xml = await this.server(path, {
-                    ...params, "X-Plex-Container-Start": offset, "X-Plex-Container-Size": 100,
-                });
+                const replies = await Promise.all([].concat(params).map((query) => this.server(path, {
+                    ...query, "X-Plex-Container-Start": offset, "X-Plex-Container-Size": 100,
+                })));
                 if (current !== view) return;
                 status.remove();
-                const items = read(xml);
+                const items = replies.flatMap(read).filter((item) => {
+                    if (seen.has(item.ratingKey)) return false;
+                    seen.add(item.ratingKey);
+                    return true;
+                });
                 addRows(items, parent, back);
-                const total = Number(xml.documentElement.getAttribute("totalSize") || 0);
+                const total = Math.max(...replies.map(
+                    (xml) => Number(xml.documentElement.getAttribute("totalSize") || 0)));
                 if (offset + 100 < total) {
                     const more = el("button", "pa-more", list, "Load more");
                     more.onclick = () => {
                         more.remove();
-                        load(path, params, parent, back, offset + 100);
+                        load(path, params, parent, back, offset + 100, seen);
                     };
-                } else if (!items.length && !offset) el("div", "pa-status", list, "Nothing found");
+                } else if (!seen.size) el("div", "pa-status", list, "Nothing found");
             } catch (err) {
                 status.textContent = `Couldn't load: ${err.message}`;
             }
@@ -381,7 +387,14 @@ module.exports = class PlexampController {
             const title = search.value.trim();
             const params = title ? { title } : {};
             if (tab === "Playlists") load("/playlists", { playlistType: "audio", ...params }, null, showRoot);
-            else if (picker.value) load(`/library/sections/${picker.value}/all`, { type: TABS[tab], ...params }, null, showRoot);
+            else if (picker.value) {
+                const type = TABS[tab];
+                // An album search matches the album title or the artist's name
+                const queries = tab === "Albums" && title
+                    ? [{ type, title }, { type, "artist.title": title }]
+                    : { type, ...params };
+                load(`/library/sections/${picker.value}/all`, queries, null, showRoot);
+            }
             else el("div", "pa-status", list, "No music library found");
         };
 
@@ -395,10 +408,15 @@ module.exports = class PlexampController {
             el("strong", "", head, item.title);
             el("button", "", head, "Play").onclick = () => this.play(item);
             el("button", "", head, "Shuffle").onclick = () => this.play(item, { shuffle: true });
-            const path = item.type === "playlist"
-                ? `/playlists/${item.ratingKey}/items`
-                : `/library/metadata/${item.ratingKey}/children`;
-            load(path, {}, item.type === "artist" ? null : item, () => open(item, back));
+            const again = () => open(item, back);
+            // An artist's "children" leave out compilations and singles, so search by artist instead
+            if (item.type === "artist") {
+                load(`/library/sections/${picker.value}/all`, { type: 9, "artist.id": item.ratingKey }, null, again);
+            } else if (item.type === "playlist") {
+                load(`/playlists/${item.ratingKey}/items`, {}, item, again);
+            } else {
+                load(`/library/metadata/${item.ratingKey}/children`, {}, item, again);
+            }
         };
 
         for (const name of Object.keys(TABS)) {

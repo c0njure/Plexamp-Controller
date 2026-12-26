@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5 - 2026-12-25
+
+### Added
+- Searching in the Albums tab also finds albums by artist name.
+
+### Fixed
+- Artist pages now include compilations, singles and other releases that were missing.
+
 ## 0.1.4 - 2026-12-25
 
 ### Added

@@ -1,7 +1,7 @@
 /**
  * @name PlexampController
  * @description Mini player above your user panel that controls a Plexamp player on your network.
- * @version 0.1.3
+ * @version 0.1.4
  * @author Conjure
  */
 
@@ -131,6 +131,16 @@ module.exports = class PlexampController {
             this.title.textContent = track.getAttribute("title");
             this.artist.textContent = track.getAttribute("originalTitle") || track.getAttribute("grandparentTitle");
             this.trackKey = key;
+            this.current = {
+                key,
+                section: track.getAttribute("librarySectionID")
+                    || track.parentElement.getAttribute("librarySectionID"),
+                album: {
+                    type: "album",
+                    ratingKey: track.getAttribute("parentRatingKey"),
+                    title: track.getAttribute("parentTitle"),
+                },
+            };
             const thumb = track.getAttribute("thumb") || track.getAttribute("parentThumb")
                 || track.getAttribute("grandparentThumb");
             if (thumb) await this.showArt(base, thumb);
@@ -262,7 +272,16 @@ module.exports = class PlexampController {
         this.library = null;
     }
 
-    async toggleLibrary() {
+    // Clicking the song or art opens its album; clicking again closes it
+    showCurrentAlbum() {
+        const current = this.trackKey && this.current;
+        if (!current || !current.album.ratingKey) return;
+        const shown = this.library?.dataset.album === current.album.ratingKey;
+        this.closeLibrary();
+        if (!shown) return this.toggleLibrary(current);
+    }
+
+    async toggleLibrary(current) {
         if (this.library) return this.closeLibrary();
         if (!this.settings.token) return BdApi.UI.showToast("Sign in with Plex first", { type: "warning" });
         if (!this.settings.server) return BdApi.UI.showToast("Play any song in Plexamp once, then try again", { type: "warning" });
@@ -276,6 +295,7 @@ module.exports = class PlexampController {
         };
         const panel = (this.library = el("div", "", document.body));
         panel.id = "plexamp-library";
+        if (current) panel.dataset.album = current.album.ratingKey;
         const rect = this.widget.getBoundingClientRect();
         panel.style.left = `${Math.max(8, rect.left)}px`;
         panel.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 8)}px`;
@@ -300,6 +320,7 @@ module.exports = class PlexampController {
                 const row = el("div", "pa-row", list);
                 const name = el("button", "pa-name", row, item.title);
                 if (item.subtitle) el("span", "", name, item.subtitle);
+                if (item.key === this.trackKey) row.classList.add("pa-current");
                 const start = () => parent ? this.play(parent, { start: item.key }) : this.play(item);
                 if (item.type === "track") name.onclick = start;
                 else {
@@ -367,6 +388,8 @@ module.exports = class PlexampController {
         // Inside a playlist, album or artist
         const open = (item, back) => {
             reset();
+            // No longer just the current album once you browse elsewhere
+            if (item.ratingKey !== panel.dataset.album) delete panel.dataset.album;
             picker.hidden = search.hidden = true;
             el("button", "", head, "‹ Back").onclick = back;
             el("strong", "", head, item.title);
@@ -410,7 +433,14 @@ module.exports = class PlexampController {
             const preferred = options.find((o) => o.value === this.settings.library)
                 || options.find((o) => /music/i.test(o.textContent));
             if (preferred) picker.value = preferred.value;
-            if (this.library === panel) showRoot();
+            if (this.library !== panel) return;
+            if (!current) return showRoot();
+            tab = "Albums";
+            if (options.some((o) => o.value === current.section)) picker.value = current.section;
+            open(current.album, () => {
+                delete panel.dataset.album;
+                showRoot();
+            });
         } catch (err) {
             el("div", "pa-status", list, `Can't reach your Plex server: ${err.message}`);
         }
@@ -429,7 +459,7 @@ module.exports = class PlexampController {
                 column-gap: 8px; border-bottom: 1px solid rgba(128,128,128,.25); }
             #plexamp-widget.pa-floating { position: fixed; left: 80px; bottom: 80px; z-index: 1000;
                 width: 280px; border-radius: 8px; background: #1e1f22; }
-            #plexamp-widget .pa-info { display: flex; align-items: center; gap: 8px; min-width: 0; }
+            #plexamp-widget .pa-info { cursor: pointer; display: flex; align-items: center; gap: 8px; min-width: 0; }
             #plexamp-widget .pa-art { width: 40px; height: 40px; flex: none; border-radius: 4px; object-fit: cover; }
             #plexamp-widget .pa-art[hidden] { display: none; }
             #plexamp-widget .pa-text { min-width: 0; }
@@ -470,6 +500,7 @@ module.exports = class PlexampController {
             #plexamp-library .pa-name { flex: 1; min-width: 0; text-align: left; overflow: hidden;
                 white-space: nowrap; text-overflow: ellipsis; }
             #plexamp-library .pa-name span { opacity: .6; margin-left: 8px; font-size: 12px; }
+            #plexamp-library .pa-current .pa-name { color: var(--brand-500, #5865f2); font-weight: 600; }
             #plexamp-library .pa-status { padding: 8px; opacity: .7; }
         `);
 
@@ -487,6 +518,8 @@ module.exports = class PlexampController {
         this.art = make("img", "pa-art", info);
         this.art.alt = "";
         this.art.hidden = true;
+        info.title = "Show this album";
+        info.onclick = () => this.showCurrentAlbum();
         const text = make("div", "pa-text", info);
         this.title = make("div", "pa-title", text);
         this.artist = make("div", "pa-artist", text);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4 - 2026-12-25
+
+### Added
+- Click the current song or album art to open its album and pick another track.
+- The playing track is highlighted in library lists.
+
 ## 0.1.3 - 2026-12-25
 
 ### Changed

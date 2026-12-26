@@ -3,7 +3,7 @@
 ## 0.1.8 - 2026-12-26
 
 ### Changed
-- Code cleanup: leftover setting fix from pre-release testing.
+- Code cleanup: removed leftover setting fix from pre-release testing.
 
 ## 0.1.7 - 2026-12-26
 

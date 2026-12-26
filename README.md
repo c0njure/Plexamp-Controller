@@ -13,6 +13,7 @@ Control Plexamp without leaving Discord. A mini player sits above your username 
 - Browse and search playlists, artists, albums and songs
 - Play or shuffle a playlist, album or artist
 - Sign in through your browser, with no token to copy and no helper program
+- Hides itself while Plexamp is closed (can be turned off in Settings)
 
 ## Requirements
 

@@ -372,13 +372,17 @@ module.exports = class PlexampController {
         // Plex type numbers: 8 artist, 9 album, 10 track
         const TABS = { Playlists: null, Artists: 8, Albums: 9, Songs: 10 };
         let tab = "Playlists";
+        let onArtist = false; // the artist's name would be repeated on every row
         let view = 0; // lets us drop replies that arrive after you've moved on
 
         const addRows = (items, parent, back) => {
             for (const item of items) {
                 const row = el("div", "pa-row", list);
                 const name = el("button", "pa-name", row, item.title);
-                if (item.subtitle) el("span", "", name, item.subtitle);
+                const details = item.type === "album"
+                    ? [onArtist ? "" : item.subtitle, item.year].filter(Boolean).join(" · ")
+                    : item.subtitle;
+                if (details) el("span", "", name, details);
                 // Rows only scroll under the pointer, so the whole list isn't moving at once
                 row.onmouseenter = () => this.scrollIfCut(name, 600);
                 row.onmouseleave = () => this.stopScroll(name);
@@ -400,6 +404,7 @@ module.exports = class PlexampController {
                 ratingKey: node.getAttribute("ratingKey"),
                 key: `/library/metadata/${node.getAttribute("ratingKey")}`,
                 title: node.getAttribute("title"),
+                year: node.getAttribute("year"),
                 subtitle: node.getAttribute("originalTitle") || node.getAttribute("grandparentTitle")
                     || node.getAttribute("parentTitle"),
             }));
@@ -419,6 +424,8 @@ module.exports = class PlexampController {
                     seen.add(item.ratingKey);
                     return true;
                 });
+                // Combined album searches arrive as two lists, so order them together
+                if (replies.length > 1) items.sort((a, b) => (a.year || 9999) - (b.year || 9999));
                 addRows(items, parent, back);
                 const total = Math.max(...replies.map(
                     (xml) => Number(xml.documentElement.getAttribute("totalSize") || 0)));
@@ -436,6 +443,7 @@ module.exports = class PlexampController {
 
         const reset = () => {
             view++;
+            onArtist = false;
             head.textContent = "";
             list.textContent = "";
         };
@@ -455,10 +463,11 @@ module.exports = class PlexampController {
             if (tab === "Playlists") load("/playlists", { playlistType: "audio", ...params }, null, showRoot);
             else if (picker.value) {
                 const type = TABS[tab];
+                const order = tab === "Albums" ? { sort: "year" } : {};
                 // An album search matches the album title or the artist's name
                 const queries = tab === "Albums" && title
-                    ? [{ type, title }, { type, "artist.title": title }]
-                    : { type, ...params };
+                    ? [{ type, title, ...order }, { type, "artist.title": title, ...order }]
+                    : { type, ...params, ...order };
                 load(`/library/sections/${picker.value}/all`, queries, null, showRoot);
             }
             else el("div", "pa-status", list, "No music library found");
@@ -476,7 +485,8 @@ module.exports = class PlexampController {
             const again = () => open(item, back);
             // An artist's "children" leave out compilations and singles, so search by artist instead
             if (item.type === "artist") {
-                load(`/library/sections/${picker.value}/all`, { type: 9, "artist.id": item.ratingKey }, null, again);
+                onArtist = true;
+                load(`/library/sections/${picker.value}/all`, { type: 9, "artist.id": item.ratingKey, sort: "year" }, null, again);
             } else if (item.type === "playlist") {
                 load(`/playlists/${item.ratingKey}/items`, {}, item, again);
             } else {

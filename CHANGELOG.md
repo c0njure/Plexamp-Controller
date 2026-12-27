@@ -7,6 +7,7 @@
 
 ### Added
 - Long names in the library scroll when you hover over them.
+- Albums show their release year and are sorted by it, oldest first.
 
 ### Fixed
 - Long titles now end in "..." instead of running past the edge of the panel.

@@ -25,7 +25,7 @@ Control Plexamp without leaving Discord. A mini player sits above your username 
 |---|---|
 | Linux | Working (developed on CachyOS) |
 | Windows | Working |
-| macOS | Not yet tested |
+| macOS | Working |
 
 ## Installation
 

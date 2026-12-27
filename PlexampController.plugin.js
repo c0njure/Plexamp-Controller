@@ -1,7 +1,7 @@
 /**
  * @name PlexampController
  * @description Mini player above your user panel that controls a Plexamp player on your network.
- * @version 0.2.0
+ * @version 0.2.1
  * @author Conjure
  */
 
@@ -19,7 +19,7 @@ const ICONS = {
 module.exports = class PlexampController {
     constructor() {
         this.name = "PlexampController";
-        this.defaults = { host: "127.0.0.1", port: "32500", token: "", hideWhenClosed: true };
+        this.defaults = { host: "127.0.0.1", port: "32500", token: "", hideWhenClosed: true, showQuality: false };
     }
 
     start() {
@@ -119,6 +119,7 @@ module.exports = class PlexampController {
             this.setProgress(0, 0);
             this.nextButton.disabled = false;
             this.art.hidden = true;
+            this.clearDetails();
             this.title.textContent = "Plexamp not reachable";
             this.artist.textContent = err.message;
             // Wait for a second miss so one slow reply doesn't make it flicker
@@ -139,12 +140,14 @@ module.exports = class PlexampController {
         if (!key) {
             this.trackKey = null;
             this.art.hidden = true;
+            this.clearDetails();
             this.title.textContent = "Nothing playing";
             this.artist.textContent = "";
             return;
         }
         if (key === this.trackKey) return;
         this.art.hidden = true;
+        this.clearDetails();
         this.title.textContent = this.playing ? "Playing" : "Paused";
         this.artist.textContent = "";
         if (!this.settings.token) return;
@@ -155,6 +158,9 @@ module.exports = class PlexampController {
             this.title.textContent = track.getAttribute("title");
             this.artist.textContent = track.getAttribute("originalTitle") || track.getAttribute("grandparentTitle");
             this.trackKey = key;
+            this.albumLine.textContent = [track.getAttribute("parentTitle"), track.getAttribute("parentYear")]
+                .filter(Boolean).join(" · ");
+            this.quality.textContent = this.describeQuality(track);
             this.markCurrent();
             this.current = {
                 key,
@@ -208,7 +214,7 @@ module.exports = class PlexampController {
     // Fetched by the plugin and embedded, so the token never goes in an image address
     async showArt(base, thumb) {
         try {
-            const query = new URLSearchParams({ width: 96, height: 96, minSize: 1, url: thumb });
+            const query = new URLSearchParams({ width: 128, height: 128, minSize: 1, url: thumb });
             const res = await BdApi.Net.fetch(`${base}/photo/:/transcode?${query}`, {
                 headers: {
                     "X-Plex-Token": this.settings.token,
@@ -226,6 +232,27 @@ module.exports = class PlexampController {
         } catch {
             // Art is optional; the names still show without it
         }
+    }
+
+    clearDetails() {
+        this.albumLine.textContent = "";
+        this.quality.textContent = "";
+    }
+
+    // Describes the file on your server, such as "FLAC · 44.1/16" or "MP3 · 320 kbps"
+    describeQuality(track) {
+        const media = track.querySelector("Media");
+        const codec = media?.getAttribute("audioCodec");
+        if (!codec) return "";
+        const stream = track.querySelector('Stream[streamType="2"]');
+        const rate = stream?.getAttribute("samplingRate");
+        const depth = stream?.getAttribute("bitDepth");
+        const bitrate = media.getAttribute("bitrate");
+        let detail = bitrate ? `${bitrate} kbps` : "";
+        if (["flac", "alac", "pcm", "aiff"].some((name) => codec.startsWith(name)) && rate && depth) {
+            detail = `${rate / 1000}/${depth}`;
+        }
+        return [codec.toUpperCase(), detail].filter(Boolean).join(" · ");
     }
 
     async plexTv(path, method = "GET") {
@@ -664,12 +691,15 @@ module.exports = class PlexampController {
             #plexamp-widget.pa-floating { position: fixed; left: 80px; bottom: 80px; z-index: 1000;
                 width: 280px; border-radius: 8px; background: #1e1f22; }
             #plexamp-widget .pa-info { cursor: pointer; display: flex; align-items: center; gap: 8px; min-width: 0; }
-            #plexamp-widget .pa-art { width: 48px; height: 48px; flex: none; border-radius: 4px; object-fit: cover; }
+            #plexamp-widget .pa-art { width: 56px; height: 56px; flex: none; border-radius: 4px; object-fit: cover; }
             #plexamp-widget .pa-art[hidden] { display: none; }
             #plexamp-widget .pa-text { flex: 1; min-width: 0; }
             #plexamp-widget .pa-info div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
             #plexamp-widget .pa-title { font-weight: 600; font-size: 15px; }
             #plexamp-widget .pa-artist { opacity: .7; font-size: 13px; }
+            #plexamp-widget .pa-album { opacity: .5; font-size: 12px; }
+            #plexamp-widget .pa-quality { text-align: center; font-size: 10px; opacity: .55; margin-top: 2px; }
+            #plexamp-widget .pa-quality[hidden] { display: none; }
             #plexamp-widget .pa-controls { display: flex; justify-content: center; gap: 12px; margin-top: 4px; }
             #plexamp-widget .pa-controls button:first-child { margin-right: auto; }
             #plexamp-widget .pa-controls button:last-child { margin-left: auto; }
@@ -753,6 +783,7 @@ module.exports = class PlexampController {
         const text = make("div", "pa-text", info);
         this.title = make("div", "pa-title", text);
         this.artist = make("div", "pa-artist", text);
+        this.albumLine = make("div", "pa-album", text);
         this.title.textContent = "Connecting…";
 
         const controls = make("div", "pa-controls", this.widget);
@@ -796,6 +827,9 @@ module.exports = class PlexampController {
             this.command("seekTo", { offset });
         };
         this.seeking = false;
+
+        this.quality = make("div", "pa-quality", this.widget);
+        this.quality.hidden = !this.settings.showQuality;
 
         this.volumeRow = make("div", "", document.body);
         this.volumeRow.id = "plexamp-volume";
@@ -846,6 +880,8 @@ module.exports = class PlexampController {
         const field = (id, name, note) => ({ type: "text", id, name, note, value: this.settings[id] });
         return BdApi.UI.buildSettingsPanel({
             settings: [
+                { type: "switch", id: "showQuality", name: "Show audio quality",
+                    note: "The format of the file on your server", value: this.settings.showQuality },
                 { type: "switch", id: "hideWhenClosed", name: "Hide when Plexamp is closed",
                     note: "Turn off to see connection errors", value: this.settings.hideWhenClosed },
                 field("host", "Player address", "Leave as 127.0.0.1 if Plexamp is on this computer"),
@@ -854,6 +890,7 @@ module.exports = class PlexampController {
             ],
             onChange: (_category, id, value) => {
                 this.settings[id] = typeof value === "string" ? value.trim() : value;
+                if (id === "showQuality") this.quality.hidden = !value;
                 if (id === "hideWhenClosed" && !value) this.widget.style.display = "";
                 this.trackKey = null;
                 if (id === "token") this.signInButton.style.display = this.settings.token ? "none" : "";

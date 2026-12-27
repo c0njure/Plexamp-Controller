@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 - 2026-12-26
+
+### Added
+- The player shows the album and release year under the artist.
+- Optional audio quality line (off by default).
+
+### Changed
+- Larger album art.
+
 ## 0.2.0 - 2026-12-26
 
 ### Changed

@@ -14,7 +14,7 @@ Control Plexamp without leaving Discord. A mini player sits above your username 
 - Play or shuffle a playlist, album or artist
 - Sign in through your browser, with no token to copy and no helper program
 - Hides itself while Plexamp is closed (can be turned off in Settings)
-- Optional audio quality display (turn on in settings)
+- Optional audio quality display (turn on in Settings)
 
 ## Requirements
 
@@ -63,10 +63,11 @@ In the library browser:
 
 ## Settings
 
-Open the plugin's settings in Discord. The defaults suit most people.
+Right-click the mini player, or open the plugin's settings on Discord's Plugins page. The defaults suit most people.
 
 | Setting | Default | Notes |
 |---|---|---|
+| Show audio quality | off | Shows the format of the file on your server under the progress bar, such as `FLAC · 44.1/16`. |
 | Hide when Plexamp is closed | on | Turn off to keep the player visible and see connection errors. |
 | Player address | `127.0.0.1` | Leave as is if Plexamp is on this computer. Other devices are untested. |
 | Player port | `32500` | Plexamp's control port, not your Plex server's port. |

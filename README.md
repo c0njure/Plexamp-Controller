@@ -1,6 +1,6 @@
 # Plexamp Controller for BetterDiscord
 
-<img width="317" height="186" alt="image" src="https://github.com/user-attachments/assets/593f4ece-aeb9-4a3a-9c46-c4d2f28ee31b" />
+<img width="344" height="190" alt="image" src="https://github.com/user-attachments/assets/0663be74-ada9-460f-8dc1-d15fe8e21cbf" />
 
 Control Plexamp without leaving Discord. A mini player sits above your username and mute buttons, with a library browser one click away.
 

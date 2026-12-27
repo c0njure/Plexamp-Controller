@@ -1,12 +1,17 @@
 /**
  * @name PlexampController
  * @description Mini player above your user panel that controls a Plexamp player on your network.
- * @version 0.2.1
+ * @version 0.2.2
  * @author Conjure
  */
 
 const icon = (path) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="${path}"/></svg>`;
+const lines = (content) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${content}</svg>`;
+const REPEAT = '<path d="M17 3l4 4-4 4M3 11v-1a3 3 0 0 1 3-3h15M7 21l-4-4 4-4M21 13v1a3 3 0 0 1-3 3H3"/>';
 const ICONS = {
+    shuffle: lines('<path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>'),
+    repeat: lines(REPEAT),
+    repeatOne: lines(REPEAT + '<path d="M11 10.5l1.5-1v5"/>'),
     previous: icon("M6 5h2v14H6zM20 5v14L9 12z"),
     play: icon("M7 5v14l12-7z"),
     pause: icon("M6 5h4v14H6zM14 5h4v14h-4z"),
@@ -101,6 +106,7 @@ module.exports = class PlexampController {
                 this.playButton.innerHTML = ICONS[playIcon];
             }
             this.setProgress(Number(line.getAttribute("time")), Number(line.getAttribute("duration")));
+            this.showModes(line.getAttribute("shuffle"), line.getAttribute("repeat"));
             const volume = line.getAttribute("volume");
             this.volumeButton.style.visibility = volume === null ? "hidden" : "";
             if (volume !== null && !this.volume.matches(":active")) {
@@ -570,6 +576,36 @@ module.exports = class PlexampController {
         }
     }
 
+    // Plex's repeat values: 0 off, 1 one song, 2 the whole queue
+    showModes(shuffle, repeat) {
+        this.shuffleButton.style.visibility = shuffle === null ? "hidden" : "";
+        this.repeatButton.style.visibility = repeat === null ? "hidden" : "";
+        this.shuffle = Number(shuffle);
+        this.repeat = Number(repeat);
+        this.shuffleButton.classList.toggle("pa-on", this.shuffle === 1);
+        this.shuffleButton.title = this.shuffle ? "Shuffle: on" : "Shuffle: off";
+        this.repeatButton.classList.toggle("pa-on", this.repeat !== 0);
+        this.repeatButton.title = `Repeat: ${["off", "one", "all"][this.repeat]}`;
+        const icon = this.repeat === 1 ? "repeatOne" : "repeat";
+        if (this.repeatButton.dataset.icon !== icon) {
+            this.repeatButton.dataset.icon = icon;
+            this.repeatButton.innerHTML = ICONS[icon];
+        }
+    }
+
+    toggleShuffle() {
+        const shuffle = this.shuffle ? 0 : 1;
+        this.showModes(shuffle, this.repeat);
+        this.command("setParameters", { shuffle });
+    }
+
+    // Off, then all, then one
+    cycleRepeat() {
+        const repeat = { 0: 2, 2: 1, 1: 0 }[this.repeat];
+        this.showModes(this.shuffle, repeat);
+        this.command("setParameters", { repeat });
+    }
+
     setProgress(time, duration) {
         this.progress = { time: time || 0, duration: duration || 0, at: Date.now() };
         this.tick();
@@ -697,10 +733,12 @@ module.exports = class PlexampController {
             #plexamp-widget .pa-info div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
             #plexamp-widget .pa-title { font-weight: 600; font-size: 15px; }
             #plexamp-widget .pa-artist { opacity: .7; font-size: 13px; }
+            #plexamp-widget button.pa-toggle { opacity: .55; }
+            #plexamp-widget button.pa-toggle.pa-on { opacity: 1; color: var(--brand-500, #5865f2); }
             #plexamp-widget .pa-album { opacity: .5; font-size: 12px; }
             #plexamp-widget .pa-quality { text-align: center; font-size: 10px; opacity: .55; margin-top: 2px; }
             #plexamp-widget .pa-quality[hidden] { display: none; }
-            #plexamp-widget .pa-controls { display: flex; justify-content: center; gap: 12px; margin-top: 4px; }
+            #plexamp-widget .pa-controls { display: flex; justify-content: center; align-items: center; gap: 8px; margin-top: 4px; }
             #plexamp-widget .pa-controls button:first-child { margin-right: auto; }
             #plexamp-widget .pa-controls button:last-child { margin-left: auto; }
             #plexamp-widget button { background: none; border: 0; color: inherit; padding: 4px;
@@ -795,6 +833,8 @@ module.exports = class PlexampController {
             return b;
         };
         button(ICONS.library, "Browse library", () => this.toggleLibrary());
+        this.shuffleButton = button(ICONS.shuffle, "Shuffle", () => this.toggleShuffle());
+        this.shuffleButton.className = "pa-toggle";
         button(ICONS.previous, "Previous", () => this.command("skipPrevious"));
         this.playButton = button(ICONS.play, "Play/Pause", () => this.command(this.playing ? "pause" : "play"));
         this.nextButton = button(ICONS.next, "Next", () => this.command("skipNext"));
@@ -806,6 +846,9 @@ module.exports = class PlexampController {
         this.signInButton.style.display = this.settings.token ? "none" : "";
 
 
+        this.repeatButton = button(ICONS.repeat, "Repeat", () => this.cycleRepeat());
+        this.repeatButton.className = "pa-toggle";
+        this.showModes(0, 0);
         this.volumeButton = button(ICONS.volume, "Mute", () => this.toggleMute());
         this.volumeButton.onmouseenter = () => this.toggleVolume(true);
         this.volumeButton.onmouseleave = () => this.closeVolumeSoon();

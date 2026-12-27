@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2 - 2026-12-26
+
+### Added
+- Shuffle and repeat buttons on the player. Repeat cycles through off, all and one.
+
 ## 0.2.1 - 2026-12-26
 
 ### Added

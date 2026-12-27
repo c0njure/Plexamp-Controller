@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.9 - 2026-12-26
+
+### Added
+- Progress bar with elapsed and total time. Drag or click it to seek.
+- Right-click the player to open the plugin settings.
+- Click the speaker button to mute or unmute.
+
+### Changed
+- Volume is now a pop-up slider that opens when you hover over the speaker button.
+- The next button is greyed out on the last song of the play queue.
+
 ## 0.1.8 - 2026-12-26
 
 ### Changed

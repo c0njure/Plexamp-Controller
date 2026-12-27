@@ -1,7 +1,7 @@
 /**
  * @name PlexampController
  * @description Mini player above your user panel that controls a Plexamp player on your network.
- * @version 0.1.8
+ * @version 0.1.9
  * @author Conjure
  */
 
@@ -11,6 +11,8 @@ const ICONS = {
     play: icon("M7 5v14l12-7z"),
     pause: icon("M6 5h4v14H6zM14 5h4v14h-4z"),
     next: icon("M16 5h2v14h-2zM4 5l11 7-11 7z"),
+    volume: icon("M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7v-2a3 3 0 0 0 0-3z"),
+    muted: icon("M4 9h4l5-4v14l-5-4H4zM15.4 8.6L18 11.2l2.6-2.6 1 1L19 12.2l2.6 2.6-1 1L18 13.2l-2.6 2.6-1-1 2.6-2.6-2.6-2.6z"),
     library: icon("M3 6h13v2H3zm0 5h13v2H3zm0 5h9v2H3zM18 11l4 3-4 3z"),
 };
 
@@ -31,17 +33,24 @@ module.exports = class PlexampController {
         this.trackKey = null;
         this.running = true;
         this.misses = 0;
+        this.queueSpot = null;
         this.buildWidget();
         // Stay out of sight until Plexamp answers
         if (this.settings.hideWhenClosed) this.widget.style.display = "none";
         this.attach();
+        // Moves the progress bar smoothly between polls
+        this.ticker = setInterval(() => this.tick(), 500);
         this.poll();
     }
 
     stop() {
         this.running = false;
         clearTimeout(this.timer);
+        clearInterval(this.ticker);
+        clearTimeout(this.volumeTimer);
         this.widget?.remove();
+        document.removeEventListener("mousedown", this.closeVolume);
+        this.volumeRow?.remove();
         this.closeLibrary();
         BdApi.DOM.removeStyle(this.name);
     }
@@ -89,24 +98,31 @@ module.exports = class PlexampController {
                 this.playButton.dataset.icon = playIcon;
                 this.playButton.innerHTML = ICONS[playIcon];
             }
+            this.setProgress(Number(line.getAttribute("time")), Number(line.getAttribute("duration")));
             const volume = line.getAttribute("volume");
-            this.volume.style.display = volume === null ? "none" : "";
-            if (volume !== null && document.activeElement !== this.volume) {
+            this.volumeButton.style.display = volume === null ? "none" : "";
+            if (volume !== null && !this.volume.matches(":active")) {
                 this.volume.value = volume;
+                this.rememberVolume();
                 this.paintVolume();
             }
             this.misses = 0;
             this.widget.style.display = "";
             this.rememberServer(line);
             await this.updateTrack(line);
+            await this.updateEnds(line);
         } catch (err) {
             this.trackKey = null;
+            this.queueSpot = null;
+            this.setProgress(0, 0);
+            this.nextButton.disabled = false;
             this.art.hidden = true;
             this.title.textContent = "Plexamp not reachable";
             this.artist.textContent = err.message;
             // Wait for a second miss so one slow reply doesn't make it flicker
             if (++this.misses >= 2 && this.settings.hideWhenClosed) {
                 this.widget.style.display = "none";
+                this.toggleVolume(false);
                 this.closeLibrary();
             }
         }
@@ -159,6 +175,32 @@ module.exports = class PlexampController {
         } catch (err) {
             this.artist.textContent = `Track info failed: ${err.message}`;
         }
+    }
+
+    // Grey out next on the last song in the play queue. Previous stays usable to restart a song.
+    async updateEnds(line) {
+        const queue = line.getAttribute("playQueueID");
+        const item = line.getAttribute("playQueueItemID");
+        const repeat = line.getAttribute("repeat");
+        const spot = [queue, item, repeat, line.getAttribute("playQueueVersion")].join();
+        if (spot === this.queueSpot) return;
+        let last = false;
+        // With repeat all, the queue wraps around, so there are no ends
+        if (queue && item && repeat !== "2") {
+            if (!this.settings.token || !this.settings.server) return;
+            try {
+                const xml = await this.server(`/playQueues/${queue}`, { center: item, window: 1 });
+                const ids = [...xml.querySelectorAll("Track")].map((t) => t.getAttribute("playQueueItemID"));
+                const index = ids.indexOf(item);
+                last = index !== -1 && index === ids.length - 1;
+            } catch {
+                // Leave the button usable and try again on the next poll
+                this.nextButton.disabled = false;
+                return;
+            }
+        }
+        this.queueSpot = spot;
+        this.nextButton.disabled = last;
     }
 
     // Fetched by the plugin and embedded, so the token never goes in an image address
@@ -486,8 +528,86 @@ module.exports = class PlexampController {
         }
     }
 
+    setProgress(time, duration) {
+        this.progress = { time: time || 0, duration: duration || 0, at: Date.now() };
+        this.tick();
+    }
+
+    tick() {
+        if (!this.progress || this.seeking) return;
+        const { time, duration, at } = this.progress;
+        this.seekRow.style.visibility = duration ? "" : "hidden";
+        const now = Math.min(duration, time + (this.playing ? Date.now() - at : 0));
+        this.seek.max = duration;
+        this.seek.value = now;
+        this.paintProgress();
+    }
+
+    paintProgress() {
+        const clock = (ms) => {
+            const seconds = Math.floor(ms / 1000);
+            const rest = String(seconds % 60).padStart(2, "0");
+            if (seconds < 3600) return `${Math.floor(seconds / 60)}:${rest}`;
+            return `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, "0")}:${rest}`;
+        };
+        const max = Number(this.seek.max);
+        this.seek.style.setProperty("--pa-fill", `${max ? (this.seek.value / max) * 100 : 0}%`);
+        // Only write on change, so the page isn't touched twice a second
+        for (const [el, text] of [[this.elapsed, clock(Number(this.seek.value))], [this.total, clock(max)]]) {
+            if (el.textContent !== text) el.textContent = text;
+        }
+    }
+
+    // Hovering the speaker opens a small pop-up. It lives on the page body so the panel can't clip it.
+    toggleVolume(show) {
+        clearTimeout(this.volumeTimer);
+        if (!show) {
+            this.volumeRow.hidden = true;
+            return document.removeEventListener("mousedown", this.closeVolume);
+        }
+        this.volumeRow.hidden = false;
+        const rect = this.volumeButton.getBoundingClientRect();
+        const left = rect.left + rect.width / 2 - 22;
+        this.volumeRow.style.left = `${Math.max(8, Math.min(left, window.innerWidth - 52))}px`;
+        this.volumeRow.style.bottom = `${window.innerHeight - rect.top + 6}px`;
+        document.addEventListener("mousedown", this.closeVolume);
+    }
+
+    // The short delay lets the pointer cross the gap between the button and the pop-up
+    closeVolumeSoon() {
+        clearTimeout(this.volumeTimer);
+        this.volumeTimer = setTimeout(() => {
+            if (this.volume.matches(":active")) return this.closeVolumeSoon(); // still dragging
+            this.toggleVolume(false);
+        }, 400);
+    }
+
+    rememberVolume() {
+        const level = Number(this.volume.value);
+        if (level > 0) this.settings.volumeBeforeMute = level;
+    }
+
+    // Plexamp has no mute command, so muting sets the volume to 0 and remembers the old level
+    toggleMute() {
+        const muting = Number(this.volume.value) > 0;
+        if (muting) {
+            this.rememberVolume();
+            this.save();
+        }
+        this.volume.value = muting ? 0 : this.settings.volumeBeforeMute || 25;
+        this.paintVolume();
+        this.command("setParameters", { volume: this.volume.value });
+    }
+
     paintVolume() {
         this.volume.style.setProperty("--pa-fill", `${this.volume.value}%`);
+        this.level.textContent = `${this.volume.value}%`;
+        const state = Number(this.volume.value) === 0 ? "muted" : "volume";
+        if (this.volumeButton.dataset.icon !== state) {
+            this.volumeButton.dataset.icon = state;
+            this.volumeButton.innerHTML = ICONS[state];
+            this.volumeButton.title = state === "muted" ? "Unmute" : "Mute";
+        }
     }
 
     buildWidget() {
@@ -509,16 +629,31 @@ module.exports = class PlexampController {
             #plexamp-widget button { background: none; border: 0; color: inherit; padding: 4px;
                 border-radius: 4px; cursor: pointer; }
             #plexamp-widget button:hover { background: rgba(128,128,128,.2); }
+            #plexamp-widget button:disabled { opacity: .35; cursor: default; background: none; }
             #plexamp-widget .pa-signin { grid-column: 1 / -1; font-size: 12px; margin-top: 4px;
                 background: var(--brand-500, #5865f2); color: #fff; }
             #plexamp-widget .pa-signin:hover { filter: brightness(.9); }
-            #plexamp-widget input { grid-column: 1 / -1; width: 100%; height: 14px; margin: 4px 0 0; padding: 0;
+            #plexamp-widget .pa-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px;
+                margin-top: 4px; font-size: 11px; font-variant-numeric: tabular-nums; opacity: .95; }
+            #plexamp-widget .pa-bar[hidden] { display: none; }
+            :is(#plexamp-widget, #plexamp-volume) input { flex: 1; min-width: 0; height: 14px; margin: 0; padding: 0;
                 -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; }
-            #plexamp-widget input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
+            :is(#plexamp-widget, #plexamp-volume) input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
                 background: linear-gradient(to right, var(--brand-500, #5865f2) var(--pa-fill, 0%),
                     rgba(128,128,128,.3) var(--pa-fill, 0%)); }
-            #plexamp-widget input::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px;
+            :is(#plexamp-widget, #plexamp-volume) input::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px;
                 margin-top: -4px; border: 0; border-radius: 50%; background: var(--brand-500, #5865f2); }
+            #plexamp-widget button[data-icon="muted"] { color: var(--status-danger, #f23f43); }
+            #plexamp-volume { position: fixed; z-index: 1002; width: 44px; box-sizing: border-box;
+                display: flex; flex-direction: column-reverse; align-items: center; gap: 6px; padding: 10px 0 8px;
+                border-radius: 8px; background: #1e1f22; color: #f2f3f5; font-size: 11px;
+                box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+            #plexamp-volume[hidden] { display: none; }
+            #plexamp-volume input { flex: none; writing-mode: vertical-lr; direction: rtl; width: 14px; height: 110px; }
+            #plexamp-volume input::-webkit-slider-runnable-track { width: 6px; height: 100%; margin: 0 auto;
+                background: linear-gradient(to top, var(--brand-500, #5865f2) var(--pa-fill, 0%),
+                    rgba(128,128,128,.3) var(--pa-fill, 0%)); }
+            #plexamp-volume input::-webkit-slider-thumb { margin: 0 0 0 -4px; }
             #plexamp-library { position: fixed; z-index: 1001; width: 340px; height: 480px;
                 display: flex; flex-direction: column; gap: 6px; padding: 8px; box-sizing: border-box;
                 border-radius: 8px; background: #1e1f22; color: #f2f3f5; font-size: 13px;
@@ -553,6 +688,15 @@ module.exports = class PlexampController {
         this.widget = make("div", "pa-floating", document.body);
         this.widget.id = "plexamp-widget";
 
+        this.widget.oncontextmenu = (e) => {
+            e.preventDefault();
+            e.stopPropagation(); // keep Discord's own menu from opening
+            BdApi.UI.showConfirmationModal("PlexampController settings", this.getSettingsPanel(), {
+                confirmText: "Done",
+                cancelText: null,
+            });
+        };
+
         const info = make("div", "pa-info", this.widget);
         this.art = make("img", "pa-art", info);
         this.art.alt = "";
@@ -574,7 +718,7 @@ module.exports = class PlexampController {
         };
         button(ICONS.previous, "Previous", () => this.command("skipPrevious"));
         this.playButton = button(ICONS.play, "Play/Pause", () => this.command(this.playing ? "pause" : "play"));
-        button(ICONS.next, "Next", () => this.command("skipNext"));
+        this.nextButton = button(ICONS.next, "Next", () => this.command("skipNext"));
 
         this.signInButton = make("button", "pa-signin", this.widget);
         this.signInButton.textContent = "Sign in with Plex";
@@ -584,13 +728,50 @@ module.exports = class PlexampController {
 
         button(ICONS.library, "Browse library", () => this.toggleLibrary());
 
-        this.volume = make("input", "", this.widget);
+        this.volumeButton = button(ICONS.volume, "Mute", () => this.toggleMute());
+        this.volumeButton.onmouseenter = () => this.toggleVolume(true);
+        this.volumeButton.onmouseleave = () => this.closeVolumeSoon();
+
+        this.seekRow = make("div", "pa-bar", this.widget);
+        this.elapsed = make("span", "", this.seekRow);
+        this.seek = make("input", "", this.seekRow);
+        this.seek.type = "range";
+        this.seek.min = 0;
+        this.total = make("span", "", this.seekRow);
+        this.seek.oninput = () => {
+            this.seeking = true;
+            this.paintProgress();
+        };
+        this.seek.onchange = () => {
+            this.seeking = false;
+            const offset = Math.round(Number(this.seek.value));
+            this.setProgress(offset, Number(this.seek.max));
+            this.command("seekTo", { offset });
+        };
+        this.seeking = false;
+
+        this.volumeRow = make("div", "", document.body);
+        this.volumeRow.id = "plexamp-volume";
+        this.volumeRow.hidden = true;
+        this.volumeRow.onmouseenter = () => clearTimeout(this.volumeTimer);
+        this.volumeRow.onmouseleave = () => this.closeVolumeSoon();
+        this.volume = make("input", "", this.volumeRow);
+        this.level = make("span", "", this.volumeRow);
         this.volume.type = "range";
         this.volume.min = 0;
         this.volume.max = 100;
-        this.volume.oninput = () => this.paintVolume();
+        this.volume.oninput = () => {
+            this.paintVolume();
+        };
+        this.closeVolume = (e) => {
+            if (!this.volumeRow.contains(e.target) && !this.volumeButton.contains(e.target)) this.toggleVolume(false);
+        };
         this.paintVolume();
-        this.volume.onchange = () => this.command("setParameters", { volume: this.volume.value });
+        this.setProgress(0, 0);
+        this.volume.onchange = () => {
+            this.rememberVolume();
+            this.command("setParameters", { volume: this.volume.value });
+        };
     }
 
     // Dock above the username/mute panel; float in the corner if it can't be found

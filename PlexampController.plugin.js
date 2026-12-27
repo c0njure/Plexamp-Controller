@@ -1,7 +1,7 @@
 /**
  * @name PlexampController
  * @description Mini player above your user panel that controls a Plexamp player on your network.
- * @version 0.1.9
+ * @version 0.2.0
  * @author Conjure
  */
 
@@ -48,6 +48,8 @@ module.exports = class PlexampController {
         clearTimeout(this.timer);
         clearInterval(this.ticker);
         clearTimeout(this.volumeTimer);
+        clearTimeout(this.volumeSend);
+        this.volumeSend = null;
         this.widget?.remove();
         document.removeEventListener("mousedown", this.closeVolume);
         this.volumeRow?.remove();
@@ -100,7 +102,7 @@ module.exports = class PlexampController {
             }
             this.setProgress(Number(line.getAttribute("time")), Number(line.getAttribute("duration")));
             const volume = line.getAttribute("volume");
-            this.volumeButton.style.display = volume === null ? "none" : "";
+            this.volumeButton.style.visibility = volume === null ? "hidden" : "";
             if (volume !== null && !this.volume.matches(":active")) {
                 this.volume.value = volume;
                 this.rememberVolume();
@@ -377,6 +379,9 @@ module.exports = class PlexampController {
                 const row = el("div", "pa-row", list);
                 const name = el("button", "pa-name", row, item.title);
                 if (item.subtitle) el("span", "", name, item.subtitle);
+                // Rows only scroll under the pointer, so the whole list isn't moving at once
+                row.onmouseenter = () => this.scrollIfCut(name, 600);
+                row.onmouseleave = () => this.stopScroll(name);
                 row.dataset.key = item.key;
                 if (item.key === this.trackKey) row.classList.add("pa-current");
                 const start = () => parent ? this.play(parent, { start: item.key }) : this.play(item);
@@ -533,7 +538,37 @@ module.exports = class PlexampController {
         this.tick();
     }
 
+    stopScroll(el) {
+        el.scroller?.cancel();
+        el.scroller = el.scrollKey = null;
+        el.style.textOverflow = "";
+    }
+
+    // Scrolls a library line back and forth, but only when its text doesn't fit
+    scrollIfCut(el, pause = 2000) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const textWidth = Math.ceil(range.getBoundingClientRect?.().width || 0);
+        const key = `${el.clientWidth}|${textWidth}|${el.textContent}`;
+        if (el.scrollKey === key) return;
+        this.stopScroll(el);
+        el.scrollKey = key;
+        const hidden = textWidth - el.clientWidth;
+        if (hidden <= 0 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+        el.style.textOverflow = "clip";
+        const travel = (hidden / 30) * 1000; // 30 pixels a second
+        const duration = travel + pause * 2;
+        el.scroller = el.animate?.([
+            { textIndent: "0px", offset: 0 },
+            { textIndent: "0px", offset: pause / duration },
+            { textIndent: `-${hidden}px`, offset: 1 - pause / duration },
+            { textIndent: `-${hidden}px`, offset: 1 },
+        ], { duration, iterations: Infinity, direction: "alternate" });
+    }
+
     tick() {
+        const heading = this.library?.querySelector(".pa-head strong");
+        if (heading) this.scrollIfCut(heading);
         if (!this.progress || this.seeking) return;
         const { time, duration, at } = this.progress;
         this.seekRow.style.visibility = duration ? "" : "hidden";
@@ -612,20 +647,22 @@ module.exports = class PlexampController {
 
     buildWidget() {
         BdApi.DOM.addStyle(this.name, `
-            #plexamp-widget { box-sizing: border-box; width: 100%; padding: 8px 10px;
+            #plexamp-widget { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%;
+                contain: inline-size; align-self: stretch; padding: 8px 10px;
                 color: var(--text-default, #f2f3f5); font-size: 13px;
-                display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
-                column-gap: 8px; border-bottom: 1px solid rgba(128,128,128,.25); }
+                display: flex; flex-direction: column; border-bottom: 1px solid rgba(128,128,128,.25); }
             #plexamp-widget.pa-floating { position: fixed; left: 80px; bottom: 80px; z-index: 1000;
                 width: 280px; border-radius: 8px; background: #1e1f22; }
             #plexamp-widget .pa-info { cursor: pointer; display: flex; align-items: center; gap: 8px; min-width: 0; }
-            #plexamp-widget .pa-art { width: 40px; height: 40px; flex: none; border-radius: 4px; object-fit: cover; }
+            #plexamp-widget .pa-art { width: 48px; height: 48px; flex: none; border-radius: 4px; object-fit: cover; }
             #plexamp-widget .pa-art[hidden] { display: none; }
-            #plexamp-widget .pa-text { min-width: 0; }
+            #plexamp-widget .pa-text { flex: 1; min-width: 0; }
             #plexamp-widget .pa-info div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
             #plexamp-widget .pa-title { font-weight: 600; }
             #plexamp-widget .pa-artist { opacity: .7; font-size: 12px; }
-            #plexamp-widget .pa-controls { display: flex; }
+            #plexamp-widget .pa-controls { display: flex; justify-content: center; gap: 12px; margin-top: 4px; }
+            #plexamp-widget .pa-controls button:first-child { margin-right: auto; }
+            #plexamp-widget .pa-controls button:last-child { margin-left: auto; }
             #plexamp-widget button { background: none; border: 0; color: inherit; padding: 4px;
                 border-radius: 4px; cursor: pointer; }
             #plexamp-widget button:hover { background: rgba(128,128,128,.2); }
@@ -716,6 +753,7 @@ module.exports = class PlexampController {
             b.onclick = onClick;
             return b;
         };
+        button(ICONS.library, "Browse library", () => this.toggleLibrary());
         button(ICONS.previous, "Previous", () => this.command("skipPrevious"));
         this.playButton = button(ICONS.play, "Play/Pause", () => this.command(this.playing ? "pause" : "play"));
         this.nextButton = button(ICONS.next, "Next", () => this.command("skipNext"));
@@ -726,7 +764,6 @@ module.exports = class PlexampController {
         this.signInButton.onclick = () => this.signIn();
         this.signInButton.style.display = this.settings.token ? "none" : "";
 
-        button(ICONS.library, "Browse library", () => this.toggleLibrary());
 
         this.volumeButton = button(ICONS.volume, "Mute", () => this.toggleMute());
         this.volumeButton.onmouseenter = () => this.toggleVolume(true);
@@ -760,8 +797,15 @@ module.exports = class PlexampController {
         this.volume.type = "range";
         this.volume.min = 0;
         this.volume.max = 100;
+        const sendVolume = () => {
+            clearTimeout(this.volumeSend);
+            this.volumeSend = null;
+            this.command("setParameters", { volume: this.volume.value });
+        };
         this.volume.oninput = () => {
             this.paintVolume();
+            // Follow the drag, but send at most ten updates a second
+            this.volumeSend ||= setTimeout(sendVolume, 100);
         };
         this.closeVolume = (e) => {
             if (!this.volumeRow.contains(e.target) && !this.volumeButton.contains(e.target)) this.toggleVolume(false);
@@ -770,7 +814,7 @@ module.exports = class PlexampController {
         this.setProgress(0, 0);
         this.volume.onchange = () => {
             this.rememberVolume();
-            this.command("setParameters", { volume: this.volume.value });
+            sendVolume();
         };
     }
 

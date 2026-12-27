@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 - 2026-12-26
+
+### Changed
+- New player layout: album art and song details have their own row, with larger art and centered playback buttons below.
+
+### Added
+- Long names in the library scroll when you hover over them.
+
+### Fixed
+- Long titles now end in "..." instead of running past the edge of the panel.
+- Volume now changes while you drag the slider, not only when you let go.
+
 ## 0.1.9 - 2026-12-26
 
 ### Added

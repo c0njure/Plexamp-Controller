@@ -668,8 +668,8 @@ module.exports = class PlexampController {
             #plexamp-widget .pa-art[hidden] { display: none; }
             #plexamp-widget .pa-text { flex: 1; min-width: 0; }
             #plexamp-widget .pa-info div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-            #plexamp-widget .pa-title { font-weight: 600; }
-            #plexamp-widget .pa-artist { opacity: .7; font-size: 12px; }
+            #plexamp-widget .pa-title { font-weight: 600; font-size: 15px; }
+            #plexamp-widget .pa-artist { opacity: .7; font-size: 13px; }
             #plexamp-widget .pa-controls { display: flex; justify-content: center; gap: 12px; margin-top: 4px; }
             #plexamp-widget .pa-controls button:first-child { margin-right: auto; }
             #plexamp-widget .pa-controls button:last-child { margin-left: auto; }

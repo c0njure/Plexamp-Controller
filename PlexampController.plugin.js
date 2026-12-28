@@ -1,7 +1,7 @@
 /**
  * @name PlexampController
  * @description Mini player above your user panel that controls a Plexamp player on your network.
- * @version 0.2.2
+ * @version 0.2.3
  * @author Conjure
  */
 
@@ -44,7 +44,10 @@ module.exports = class PlexampController {
         if (this.settings.hideWhenClosed) this.widget.style.display = "none";
         this.attach();
         // Moves the progress bar smoothly between polls
-        this.ticker = setInterval(() => this.tick(), 500);
+        this.ticker = setInterval(() => {
+            const moving = this.playing && this.widget.style.display !== "none";
+            if (moving || this.library) this.tick();
+        }, 500);
         this.poll();
     }
 
@@ -52,6 +55,8 @@ module.exports = class PlexampController {
         this.running = false;
         clearTimeout(this.timer);
         clearInterval(this.ticker);
+        clearTimeout(this.typing);
+        clearTimeout(this.signInTimer);
         clearTimeout(this.volumeTimer);
         clearTimeout(this.volumeSend);
         this.volumeSend = null;
@@ -86,7 +91,7 @@ module.exports = class PlexampController {
         try {
             await this.player(`/player/playback/${action}`, params);
             clearTimeout(this.timer);
-            this.timer = setTimeout(() => this.poll(), 300);
+            if (this.running) this.timer = setTimeout(() => this.poll(), 300);
         } catch (err) {
             BdApi.UI.showToast(`Plexamp: ${err.message}`, { type: "error" });
         }
@@ -137,7 +142,8 @@ module.exports = class PlexampController {
         }
         if (this.running) {
             clearTimeout(this.timer);
-            this.timer = setTimeout(() => this.poll(), 2000);
+            const delay = this.misses >= 2 ? 5000 : 2000;
+            this.timer = setTimeout(() => this.poll(), delay);
         }
     }
 
@@ -289,7 +295,9 @@ module.exports = class PlexampController {
             this.signInButton.textContent = "Waiting for approval…";
             const deadline = Date.now() + 5 * 60 * 1000;
             while (this.running && Date.now() < deadline) {
-                await new Promise((resolve) => setTimeout(resolve, 2000));
+                await new Promise((resolve) => {
+                    this.signInTimer = setTimeout(resolve, 2000);
+                });
                 const { authToken } = await this.plexTv(`pins/${pin.id}?code=${encodeURIComponent(pin.code)}`);
                 if (!authToken || !this.running) continue;
                 this.settings.token = authToken;
@@ -536,10 +544,9 @@ module.exports = class PlexampController {
         }
         el("button", "pa-close", tabs, "✕").onclick = () => this.closeLibrary();
 
-        let typing;
         search.oninput = () => {
-            clearTimeout(typing);
-            typing = setTimeout(() => {
+            clearTimeout(this.typing);
+            this.typing = setTimeout(() => {
                 if (this.library === panel && !search.hidden) showRoot();
             }, 300);
         };
@@ -916,7 +923,9 @@ module.exports = class PlexampController {
 
     // BetterDiscord calls this on page changes; Discord can redraw the panel at any time
     observer() {
-        if (this.running) this.attach();
+        // Page changes are frequent, so do nothing while the player is already docked
+        const docked = this.widget?.isConnected && this.widget.parentElement !== document.body;
+        if (this.running && !docked) this.attach();
     }
 
     getSettingsPanel() {

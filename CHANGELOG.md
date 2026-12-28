@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3 - 2026-12-28
+
+### Changed
+- Lighter on resources: the player checks less often while Plexamp is closed and skips updates when nothing is moving.
+
+### Fixed
+- Disabling the plugin now stops all of its pending timers.
+
 ## 0.2.2 - 2026-12-26
 
 ### Added
